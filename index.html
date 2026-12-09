@@ -6208,6 +6208,11 @@ function showLoginOverlay(mode) {
   p.style.cssText = "font-size:14px;line-height:1.7;margin:0 0 16px;";
   box.appendChild(h);
   box.appendChild(p);
+  var errEl = document.createElement("p");
+  errEl.id = "nippoLoginError";
+  errEl.style.cssText = "font-size:12px;color:#c00;line-height:1.6;margin:0 0 16px;white-space:pre-wrap;word-break:break-all;";
+  if (typeof __lastSignInError === "string" && __lastSignInError) errEl.textContent = __lastSignInError;
+  box.appendChild(errEl);
   if (__currentUser && __currentUser.email) {
     var em = document.createElement("p");
     em.textContent = __currentUser.email;
@@ -6238,14 +6243,35 @@ function hideLoginOverlay() {
   if (__loginOverlay) __loginOverlay.style.display = "none";
 }
 
+var __lastSignInError = "";
+
+function __showSignInError(e) {
+  var code = (e && e.code) ? e.code : "unknown";
+  __lastSignInError = "ログインエラー: " + code;
+  console.warn("sign-in failed", e);
+  if (typeof showToast === "function") showToast("⚠️ ログインできなかったよ (" + code + ")");
+  try {
+    var el = document.getElementById("nippoLoginError");
+    if (el) el.textContent = __lastSignInError;
+  } catch (e2) {}
+}
+
 function signInWithGoogle() {
   if (!__auth) return;
   var provider = new firebase.auth.GoogleAuthProvider();
   try { provider.setCustomParameters({ prompt: "select_account" }); } catch (e) {}
-  __auth.signInWithRedirect(provider).catch(function (e) {
-    console.warn("sign-in failed", e);
-    if (typeof showToast === "function") showToast("⚠️ ログインできなかったよ");
-  });
+  if (typeof __auth.signInWithPopup === "function") {
+    __auth.signInWithPopup(provider).catch(function (e) {
+      var c = e && e.code;
+      if (c === "auth/popup-blocked" || c === "auth/operation-not-supported") {
+        __auth.signInWithRedirect(provider).catch(__showSignInError);
+      } else {
+        __showSignInError(e);
+      }
+    });
+  } else {
+    __auth.signInWithRedirect(provider).catch(__showSignInError);
+  }
 }
 
 // ---------------- Firebase初期化と会員情報 ----------------
@@ -6263,6 +6289,11 @@ function initFirebase() {
       if (p && typeof p.catch === "function") p.catch(function () {});
     } catch (e) {}
     __auth.onAuthStateChanged(onAuthStateChanged);
+    try {
+      if (typeof __auth.getRedirectResult === "function") {
+        __auth.getRedirectResult().catch(__showSignInError);
+      }
+    } catch (e2) {}
     return true;
   } catch (e) {
     console.warn("firebase init failed", e);
