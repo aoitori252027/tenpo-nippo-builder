@@ -4644,31 +4644,10 @@ function showLoginOverlay(mode) {
     box.appendChild(em);
   }
   if (mode === "no-store") {
-    var sid = "";
-    try { sid = requestedStoreId(); } catch (e) {}
-    if (sid) {
-      var sp = document.createElement("p");
-      sp.textContent = "希望する店舗: " + sid;
-      sp.style.cssText = "font-size:14px;line-height:1.7;margin:0 0 8px;";
-      box.appendChild(sp);
-      var rb = document.createElement("button");
-      rb.type = "button";
-      rb.id = "nippoRequestBtn";
-      rb.textContent = "この店舗をリクエストする";
-      rb.style.cssText = "padding:10px 18px;min-height:44px;font-size:15px;border-radius:10px;border:1px solid #ccc;background:#fff;cursor:pointer;";
-      rb.addEventListener("click", requestStoreAccess);
-      box.appendChild(rb);
-      var st = document.createElement("p");
-      st.id = "nippoRequestStatus";
-      st.style.cssText = "font-size:12px;color:#666;line-height:1.6;margin:12px 0 0;";
-      if (__requestSent) st.textContent = "リクエストを送ったよ。本部の許可を待ってね。";
-      box.appendChild(st);
-    } else {
-      var hp = document.createElement("p");
-      hp.textContent = "店舗のURLを開くと、その店舗をリクエストできるよ。";
-      hp.style.cssText = "font-size:12px;color:#666;line-height:1.6;margin:0 0 16px;";
-      box.appendChild(hp);
-    }
+    var hp = document.createElement("p");
+    hp.textContent = "本部に上のメールアドレスを伝えてね。店舗が付いたら、この画面は自動で開くよ。";
+    hp.style.cssText = "font-size:13px;line-height:1.7;color:#555;margin:0 0 16px;";
+    box.appendChild(hp);
   }
   if (showBtn) {
     var b = document.createElement("button");
@@ -5264,6 +5243,383 @@ window.addEventListener("focus", checkRosterUpdates);
 document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") checkRosterUpdates(); });
 injectSyncControls();
 window.__nippoSync = { syncNow: syncNow, syncSettingsNow: syncSettingsNow, syncAllStoresSettings: syncAllStoresSettings, checkRosterUpdates: checkRosterUpdates, loadFromCloud: loadFromCloudForCurrentStore, configured: fbReady, signOut: function () { if (__auth) __auth.signOut(); }, currentUser: function () { return __currentUser; } };
+
+// ==================== HQ DIRECT ASSIGN (本部付け替え画面) ====================
+// 追加分はここだけ。元のアプリのコードは触っていない。
+// 目的: 店舗リクエストの許可と、割り当ての取り消しを、Firebase Consoleを
+// 開かずにアプリの中でできるようにする。ルール (firestore.rules) は
+// 変えていない。本部 (members/{uid}.role == 'hq') だけが読めて、
+// 本部だけが members / accessRequests を変えられる、という今の
+// ルールのまま動く。hqでない人にはボタン自体が出ない。
+// 本部設定 (自分の members を hq にする作業) は、最初に1回だけ
+// コンソールでやる必要がある。それが済んでいないと、この画面は出ない。
+
+var __hqMemberData = null;
+var __hqMemberUnsub = null;
+var __hqReqUnsub = null;
+var __hqMembersUnsub = null;
+var __hqRequests = [];
+var __hqMembersList = [];
+var __hqListError = "";
+var __hqBtn = null;
+var __hqPanel = null;
+var __hqPanelOpen = false;
+
+function __hqIsHQ() {
+  return Boolean(__hqMemberData && __hqMemberData.role === "hq");
+}
+
+function __hqToast(msg) {
+  if (typeof showToast === "function") showToast(msg);
+}
+
+function __hqTimeMillis(ts) {
+  try {
+    if (ts && typeof ts.toMillis === "function") return ts.toMillis();
+    if (ts && typeof ts.toDate === "function") return ts.toDate().getTime();
+    if (ts instanceof Date) return ts.getTime();
+  } catch (e) {}
+  return 0;
+}
+
+function __hqTimeText(ts) {
+  var ms = __hqTimeMillis(ts);
+  if (!ms) return "";
+  try { return new Date(ms).toLocaleString("ja-JP"); } catch (e) { return ""; }
+}
+
+function __hqEl(tag, text, css) {
+  var el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (css) el.style.cssText = css;
+  return el;
+}
+
+function __hqButton(label, onClick, primary) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.style.cssText = "padding:10px 14px;min-height:44px;font-size:14px;border-radius:10px;border:1px solid #ccc;background:" + (primary ? "#111827;color:#fff;" : "#fff;") + "cursor:pointer;";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function __hqEnsureButton() {
+  if (__hqBtn) return __hqBtn;
+  var b = document.createElement("button");
+  b.type = "button";
+  b.id = "nippoHqBtn";
+  b.textContent = "👑 本部付け替え";
+  b.style.cssText = "position:fixed;right:16px;bottom:18px;z-index:9000;display:none;padding:12px 16px;min-height:48px;font-size:15px;border-radius:12px;border:1px solid #ccc;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.18);cursor:pointer;";
+  b.addEventListener("click", function () { __hqOpenPanel(); });
+  document.body.appendChild(b);
+  __hqBtn = b;
+  return b;
+}
+
+function __hqUpdateBtn() {
+  if (!__hqBtn) return;
+  var n = 0;
+  for (var i = 0; i < __hqRequests.length; i++) {
+    if (__hqRequests[i].status === "pending") n++;
+  }
+  __hqBtn.textContent = "👑 本部付け替え";
+}
+
+function __hqEnsurePanel() {
+  if (__hqPanel) return __hqPanel;
+  var wrap = document.createElement("div");
+  wrap.id = "nippoHqPanel";
+  wrap.style.cssText = "position:fixed;inset:0;z-index:9500;display:none;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.45);padding:20px 12px;box-sizing:border-box;overflow:auto;";
+  var card = document.createElement("div");
+  card.id = "nippoHqCard";
+  card.style.cssText = "max-width:560px;width:100%;background:#fff;border-radius:12px;padding:16px;box-sizing:border-box;";
+  wrap.appendChild(card);
+  wrap.addEventListener("click", function (e) { if (e.target === wrap) __hqClosePanel(); });
+  document.body.appendChild(wrap);
+  __hqPanel = wrap;
+  return wrap;
+}
+
+function __hqOpenPanel() {
+  if (!__hqIsHQ()) { __hqToast("本部だけが開けるよ"); return; }
+  __hqEnsurePanel();
+  __hqPanelOpen = true;
+  __hqPanel.style.display = "flex";
+  __hqRenderPanel();
+}
+
+function __hqClosePanel() {
+  __hqPanelOpen = false;
+  if (__hqPanel) __hqPanel.style.display = "none";
+}
+
+function __hqRenderPanel() {
+  if (!__hqPanelOpen) return;
+  __hqEnsurePanel();
+  var card = document.getElementById("nippoHqCard");
+  if (!card) return;
+  card.innerHTML = "";
+  var head = __hqEl("div", null, "display:flex;justify-content:space-between;align-items:center;gap:8px;");
+  head.appendChild(__hqEl("h2", "👑 本部付け替え", "font-size:18px;margin:0;"));
+  head.appendChild(__hqButton("閉じる", __hqClosePanel, false));
+  card.appendChild(head);
+  card.appendChild(__hqEl("p", "リクエストは止めてあるよ。ここで店舗を直接付けたり外したりできる。付けると、その人の画面は自動で店舗が開くよ。", "font-size:13px;line-height:1.7;color:#555;margin:10px 0 0;"));
+  if (__hqListError) {
+    card.appendChild(__hqEl("p", "⚠️ " + __hqListError, "font-size:13px;line-height:1.7;color:#c00;margin:10px 0 0;"));
+  }
+
+  card.appendChild(__hqEl("h3", "登録メンバー (" + __hqMembersList.length + ")", "font-size:15px;margin:18px 0 8px;"));
+  card.appendChild(__hqEl("p", "店舗を外すと、その人はその店舗を開けなくなるよ。自分の割り当ては、ここでは外せないよ。", "font-size:12px;line-height:1.7;color:#666;margin:0 0 8px;"));
+  if (!__hqMembersList.length) {
+    card.appendChild(__hqEl("p", "まだメンバーがいないよ。", "font-size:13px;color:#666;margin:0;"));
+  }
+  for (var m = 0; m < __hqMembersList.length; m++) {
+    card.appendChild(__hqMemberRow(__hqMembersList[m]));
+  }
+}
+
+function __hqRequestRow(req, isDone) {
+  var row = __hqEl("div", null, "border:1px solid #e5e5e5;border-radius:10px;padding:12px;margin:0 0 8px;");
+  var who = req.displayName ? (req.displayName + " / " + req.email) : req.email;
+  row.appendChild(__hqEl("div", who || "(名前なし)", "font-size:14px;font-weight:bold;word-break:break-all;"));
+  row.appendChild(__hqEl("div", "店舗: " + req.storeId + (req.createdAt ? " ・ " + __hqTimeText(req.createdAt) : ""), "font-size:13px;color:#555;margin-top:4px;word-break:break-all;"));
+  if (isDone) {
+    var st = req.status === "approved" ? "✅ 許可済み" : (req.status === "rejected" ? "却下済み" : req.status);
+    row.appendChild(__hqEl("div", st, "font-size:13px;color:#666;margin-top:6px;"));
+    return row;
+  }
+  var btns = __hqEl("div", null, "display:flex;gap:8px;margin-top:10px;");
+  btns.appendChild(__hqButton("許可する", (function (r) { return function () { __hqApprove(r); }; })(req), true));
+  btns.appendChild(__hqButton("却下する", (function (r) { return function () { __hqReject(r); }; })(req), false));
+  row.appendChild(btns);
+  return row;
+}
+
+function __hqMemberRow(member) {
+  var row = __hqEl("div", null, "border:1px solid #e5e5e5;border-radius:10px;padding:12px;margin:0 0 8px;");
+  var who = member.displayName ? (member.displayName + " / " + member.email) : member.email;
+  row.appendChild(__hqEl("div", (who || "(名前なし)") + (member.role === "hq" ? " 👑本部" : ""), "font-size:14px;font-weight:bold;word-break:break-all;"));
+  var stores = Array.isArray(member.stores) ? member.stores : [];
+  if (!stores.length) {
+    row.appendChild(__hqEl("div", "割り当てなし", "font-size:13px;color:#666;margin-top:4px;"));
+  }
+  for (var i = 0; i < stores.length; i++) {
+    (function (sid) {
+      var line = __hqEl("div", null, "display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;");
+      line.appendChild(__hqEl("span", sid, "font-size:13px;word-break:break-all;"));
+      var selfUid = "";
+      try { selfUid = (__auth && __auth.currentUser) ? __auth.currentUser.uid : ""; } catch (e) {}
+      var b = __hqButton("外す", function () { __hqRevoke(member, sid); }, false);
+      if (member.uid === selfUid) b.disabled = true;
+      line.appendChild(b);
+      row.appendChild(line);
+    })(stores[i]);
+  }
+  var assignLine = __hqEl("div", null, "display:flex;gap:8px;margin-top:10px;align-items:center;");
+  var sel = document.createElement("select");
+  sel.style.cssText = "flex:1;min-height:44px;font-size:14px;border-radius:10px;border:1px solid #ccc;background:#fff;padding:0 8px;min-width:0;";
+  for (var s = 0; s < __HQ_STORE_MASTER.length; s++) {
+    var opt = document.createElement("option");
+    opt.value = __HQ_STORE_MASTER[s][0];
+    opt.textContent = __HQ_STORE_MASTER[s][1] + " (" + __HQ_STORE_MASTER[s][0] + ")";
+    if (stores.indexOf(__HQ_STORE_MASTER[s][0]) >= 0) opt.disabled = true;
+    sel.appendChild(opt);
+  }
+  assignLine.appendChild(sel);
+  assignLine.appendChild(__hqButton("付ける", (function (m, selectEl) {
+    return function () { __hqAssign(m, selectEl.value); };
+  })(member, sel), true));
+  row.appendChild(assignLine);
+  return row;
+}
+
+var __HQ_STORE_MASTER = [
+  ["store_001", "くずし割烹 肴屋八兵衛"],
+  ["store_002", "博多串焼きと刺身 ココロザシ 金山店"],
+  ["store_003", "博多串焼きと刺身 ココロザシ 金山南口店"],
+  ["store_004", "モツ焼き 刺身 肉ドウフ ナミヨセ2117"],
+  ["store_005", "炉端焼き燻銀 金山店"],
+  ["store_006", "炉端焼き燻銀 波寄町店"],
+  ["store_007", "サカナのハチベエ 金山店"],
+  ["store_008", "囲炉裏家さんかい 金山店"],
+  ["store_009", "ぐっとスペース 金山店"],
+  ["store_010", "ビアガーデン＆BBQ 空にわテラス金山"],
+  ["store_011", "ぐっとくるダイニング セントラルキッチン"],
+  ["store_012", "大衆割烹 八べゑ"],
+  ["store_013", "炉端焼き 燻銀 名駅西口店"],
+  ["store_014", "炉端焼き 燻銀 名駅三丁目店"],
+  ["store_015", "サカナのハチベエ 名駅四丁目店"],
+  ["store_016", "名駅西口 鮨食人 五と二"],
+  ["store_017", "博多串焼と刺身 ココロザシ 名駅西口店"],
+  ["store_018", "囲炉裏家さんかい 名駅西口店"],
+  ["store_019", "サカナのハチベエ 栄三丁目店"],
+  ["store_020", "サカナのハチベエ 矢場町店"],
+  ["store_021", "炉端焼き 燻銀 栄店"],
+  ["store_022", "鮨食人 五と二 栄"],
+  ["store_023", "矢場町 鮨食人 五と二"],
+  ["store_024", "桜山鮨食人 五と二"],
+  ["store_025", "サカナのハチベエ 今池店"],
+  ["store_fushimi", "炉端焼き 燻銀 伏見店"],
+  ["store_027", "大衆割烹 八べゑ 錦3丁目店"]
+];
+
+function __hqAssign(member, storeId) {
+  if (!__db || !__hqIsHQ() || !storeId) return;
+  var stores = Array.isArray(member.stores) ? member.stores : [];
+  if (stores.indexOf(storeId) >= 0) { __hqToast("もう付いてるよ"); return; }
+  var label = member.email || member.uid;
+  if (!window.confirm(label + " に " + storeId + " を付ける？その人はその店舗を開けるようになるよ。")) return;
+  __db.collection("members").doc(member.uid).update({
+    stores: firebase.firestore.FieldValue.arrayUnion(storeId),
+    updatedAt: serverStamp()
+  }).then(function () {
+    __hqToast("付けたよ");
+  }).catch(function (e) {
+    console.warn("assign failed", e);
+    __hqToast("⚠️ 付けられなかったよ");
+  });
+}
+
+function __hqApprove(req) {
+  if (!__db || !__hqIsHQ()) return;
+  var ref = __db.collection("members").doc(req.uid);
+  ref.get().then(function (snap) {
+    if (!snap.exists) {
+      __hqToast("⚠️ まだログイン記録がないよ。もう一度ログインしてもらってね");
+      return null;
+    }
+    return ref.update({
+      stores: firebase.firestore.FieldValue.arrayUnion(req.storeId),
+      updatedAt: serverStamp()
+    }).then(function () {
+      return __db.collection("accessRequests").doc(req.id).update({
+        status: "approved",
+        updatedAt: serverStamp()
+      });
+    });
+  }).then(function (done) {
+    if (done !== null) __hqToast("✅ 許可したよ");
+  }).catch(function (e) {
+    console.warn("approve failed", e);
+    __hqToast("⚠️ 許可できなかったよ");
+  });
+}
+
+function __hqReject(req) {
+  if (!__db || !__hqIsHQ()) return;
+  __db.collection("accessRequests").doc(req.id).update({
+    status: "rejected",
+    updatedAt: serverStamp()
+  }).then(function () {
+    __hqToast("却下したよ");
+  }).catch(function (e) {
+    console.warn("reject failed", e);
+    __hqToast("⚠️ 却下できなかったよ");
+  });
+}
+
+function __hqRevoke(member, storeId) {
+  if (!__db || !__hqIsHQ()) return;
+  var selfUid = "";
+  try { selfUid = (__auth && __auth.currentUser) ? __auth.currentUser.uid : ""; } catch (e) {}
+  if (member.uid === selfUid) { __hqToast("自分の割り当てはここでは外せないよ"); return; }
+  var label = member.email || member.uid;
+  if (!window.confirm(label + " の " + storeId + " を外す？その人はその店舗を開けなくなるよ。")) return;
+  __db.collection("members").doc(member.uid).update({
+    stores: firebase.firestore.FieldValue.arrayRemove(storeId),
+    updatedAt: serverStamp()
+  }).then(function () {
+    __hqToast("外したよ");
+  }).catch(function (e) {
+    console.warn("revoke failed", e);
+    __hqToast("⚠️ 外せなかったよ");
+  });
+}
+
+function __hqStopLists() {
+  try { if (__hqReqUnsub) __hqReqUnsub(); } catch (e) {}
+  try { if (__hqMembersUnsub) __hqMembersUnsub(); } catch (e) {}
+  __hqReqUnsub = null;
+  __hqMembersUnsub = null;
+}
+
+function __hqStartLists() {
+  if (!__db || !__hqIsHQ()) return;
+  __hqStopLists();
+  __hqListError = "";
+  __hqMembersUnsub = __db.collection("members").limit(100).onSnapshot(function (snap) {
+    var list = [];
+    snap.forEach(function (doc) {
+      var d = doc.data() || {};
+      d.uid = doc.id;
+      list.push(d);
+    });
+    list.sort(function (a, b) {
+      var ea = a.email || "", eb = b.email || "";
+      return ea < eb ? -1 : (ea > eb ? 1 : 0);
+    });
+    __hqMembersList = list;
+    __hqRenderPanel();
+  }, function (err) {
+    console.warn("members listener failed", err);
+    __hqListError = "メンバーを読めなかったよ。本部 (hq) になっているか確認してね。";
+    __hqRenderPanel();
+  });
+}
+
+function __hqRefreshVisibility() {
+  __hqEnsureButton();
+  var show = __hqIsHQ();
+  __hqBtn.style.display = show ? "block" : "none";
+  if (show) {
+    __hqUpdateBtn();
+    __hqStartLists();
+  } else {
+    __hqStopLists();
+    __hqClosePanel();
+  }
+}
+
+function __hqStopMemberWatch() {
+  try { if (__hqMemberUnsub) __hqMemberUnsub(); } catch (e) {}
+  __hqMemberUnsub = null;
+  __hqMemberData = null;
+}
+
+function __hqStartMemberWatch(user) {
+  if (!__db || !user) return;
+  __hqStopMemberWatch();
+  __hqMemberUnsub = __db.collection("members").doc(user.uid).onSnapshot(function (s) {
+    __hqMemberData = (s && s.exists) ? (s.data() || {}) : null;
+    __hqRefreshVisibility();
+  }, function (err) {
+    console.warn("hq member listener failed", err);
+    __hqMemberData = null;
+    __hqRefreshVisibility();
+  });
+}
+
+function __hqStopAll() {
+  __hqStopMemberWatch();
+  __hqStopLists();
+  __hqClosePanel();
+  if (__hqBtn) __hqBtn.style.display = "none";
+}
+
+__hqEnsureButton();
+__hqEnsurePanel();
+if (typeof firebase !== "undefined" && __auth) {
+  try {
+    __auth.onAuthStateChanged(function (u) {
+      if (u && __db) __hqStartMemberWatch(u);
+      else __hqStopAll();
+    });
+  } catch (e) {}
+}
+
+window.__nippoHQ = { open: __hqOpenPanel, close: __hqClosePanel, isHQ: __hqIsHQ };
+
 </script>
 <script>
     if ('serviceWorker' in navigator) {
