@@ -4853,12 +4853,12 @@ function injectSyncControls() {
     if (typeof showToast === "function") showToast("👥 " + n + "店舗分の名簿を同期したよ");
   });
   badge.parentElement.appendChild(btnAll);
-  if (!syncConfigured()) {
-    setSyncBadge("🔒 同期未設定（ローカル保存のみ）");
+  {
+    if (!syncConfigured()) setSyncBadge("🔒 同期未設定（ローカル保存のみ）");
     const tokenInput = document.createElement("input");
     tokenInput.id = "cloudSyncTokenInput";
     tokenInput.type = "password";
-    tokenInput.placeholder = "同期トークンを入れてね";
+    tokenInput.placeholder = "合言葉（同期トークン）を入れ直す";
     tokenInput.autocomplete = "off";
     tokenInput.style.cssText = "padding:4px 8px; min-height:32px; font-size:12px; width:170px; border:1px solid var(--primary-border, #ccc); border-radius:8px;";
     const tokenBtn = document.createElement("button");
