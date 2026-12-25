@@ -499,8 +499,8 @@ LINE WORKSのノートやグループトークにそれぞれの限定URLを貼�
 この店舗にロックされた状態で開きます。営業前日報の作成完了・シフト配置・名簿・推しメニュー編集が可能です。
 </p><button class="btn btn-primary btn-sm" style="width:100%;" onclick="copyRoleUrl('manager')">📋 店長・社員用 限定URLをコピー</button></div><div id="hqShareUrlBlock" style="background:#F5F3FF; border:1.5px solid #C4B5FD; border-radius:12px; padding:12px; margin-bottom:12px;"><strong style="font-size:13.5px; color:#5B21B6; display:block; margin-bottom:4px;">👑 3. 本部・SV用 URL（全エリア・全店舗切替＋店舗管理）</strong><p style="font-size:11.5px; color:#4C1D95; margin:0 0 8px 0;">
 すべてのエリア・店舗を自由に切り替えられる管理者用URLです。
-</p><button class="btn btn-outline btn-sm" style="width:100%; border-color:#8B5CF6; color:#5B21B6;" onclick="copyRoleUrl('hq')">📋 本部・SV用 URLをコピー</button></div><div style="background:#F9FAFB; border:1.5px solid var(--border); border-radius:12px; padding:11px;"><label style="font-size:12px; display:block; margin-bottom:4px;">🔐 権限解除パスコード（アルバイト画面から店長・本部モードへ切り替える際の4桁コード）</label><div style="display:flex; gap:6px;"><input type="text" id="storePasscodeInput" maxlength="8" placeholder="例：0000" style="max-width:160px; min-height:36px; padding:6px 10px; font-size:14px;"><button class="btn btn-soft btn-sm" onclick="saveStorePasscode()">パスコード保存</button></div></div></div></div><div class="modal-backdrop" id="unlockRoleModal" onclick="if(event.target===this) closeUnlockRoleModal()"><div class="modal-card" style="max-width:400px;"><div class="card-header"><h3 class="card-title">🔓 管理者権限への切り替え</h3><button class="btn btn-outline btn-sm" onclick="closeUnlockRoleModal()">閉じる</button></div><p style="font-size:12.5px; color:var(--text-sub); margin-top:0;">
-店舗パスコード（初期値：0000）を入力すると、この端末の権限を切り替えられます。
+</p><button class="btn btn-outline btn-sm" style="width:100%; border-color:#8B5CF6; color:#5B21B6;" onclick="copyRoleUrl('hq')">📋 本部・SV用 URLをコピー</button></div><div style="background:#F9FAFB; border:1.5px solid var(--border); border-radius:12px; padding:11px;"><label style="font-size:12px; display:block; margin-bottom:4px;">🔐 権限解除パスコード（店長・社員だけに伝えるコード。画面には表示されません）</label><div style="display:flex; gap:6px;"><input type="password" id="storePasscodeInput" maxlength="8" placeholder="新しいコード" autocomplete="off" style="max-width:160px; min-height:36px; padding:6px 10px; font-size:14px;"><button class="btn btn-soft btn-sm" onclick="saveStorePasscode()">パスコード保存</button></div></div></div></div><div class="modal-backdrop" id="unlockRoleModal" onclick="if(event.target===this) closeUnlockRoleModal()"><div class="modal-card" style="max-width:400px;"><div class="card-header"><h3 class="card-title">🔓 管理者権限への切り替え</h3><button class="btn btn-outline btn-sm" onclick="closeUnlockRoleModal()">閉じる</button></div><p style="font-size:12.5px; color:var(--text-sub); margin-top:0;">
+店舗パスコードを入力すると、この端末の権限を切り替えられます。コードは店長・社員に確認してください。
 </p><div class="field" style="margin-bottom:10px;"><label>パスコード</label><input type="password" inputmode="numeric" id="unlockPasscodeVerifyInput" placeholder="4桁のコード" onkeydown="if(event.key==='Enter') verifyAndUnlockRole('manager')"></div><div style="display:flex; gap:8px;"><button class="btn btn-primary" style="flex:1;" onclick="verifyAndUnlockRole('manager')">👔 店長権限で開く</button><button class="btn btn-outline" style="flex:1;" onclick="verifyAndUnlockRole('hq')">👑 本部権限で開く</button></div></div></div><div class="modal-backdrop" id="catalogModal" onclick="if(event.target===this) closeCatalogModal()"><div class="modal-card"><div class="card-header"><h3 class="card-title">🧩 機能ブロックの追加・ON/OFF</h3><button class="btn btn-outline btn-sm" onclick="closeCatalogModal()">閉じる</button></div><p style="font-size:12.5px; color:var(--text-sub); margin:0;">
 この店舗の運用に必要なブロックだけをタップしてONにしてください。設定はこの店舗のデータに保存されます。
 </p><div class="catalog-grid" id="catalogGrid"></div><div style="margin-top:14px; padding-top:12px; border-top:1.5px solid var(--border); display:flex; justify-content:space-between; align-items:center;"><span style="font-size:13px; font-weight:800;">＋ 自由タイトルの独自枠を追加</span><button class="btn btn-soft btn-sm" onclick="addCustomFreeBlock()">＋ 自由枠を追加</button></div></div></div><div class="modal-backdrop" id="positionModal" onclick="if(event.target===this) closePositionModal()"><div class="modal-card"><div class="card-header"><h3 class="card-title">🏷️ 持ち場（ポジション）と色分け設定</h3><button class="btn btn-outline btn-sm" onclick="closePositionModal()">閉じる</button></div><p style="font-size:12px; color:var(--text-sub); margin-top:0;">
@@ -1548,7 +1548,8 @@ schemaVersion: "4.2-multi-slot-position-colors",
 storeId,
 storeName,
 area,
-storePasscode: "0000",
+storePasscode: "",
+storePasscodeHash: "",
 targetDate: todayStr,
 budgetSales: 0,
 forecastSales: 0,
@@ -1679,7 +1680,8 @@ const merged = {
 ...parsed,
 storeId: targetId,
 area: parsed.area || targetArea,
-storePasscode: parsed.storePasscode || "0000",
+storePasscode: "",
+storePasscodeHash: parsed.storePasscodeHash || "",
 selectedBusinessType: effectiveBrand,
 positionColors: { ...DEFAULT_POSITION_COLORS, ...(parsed.positionColors || {}) },
 dailyDrafts: parsed.dailyDrafts || {},
@@ -1900,13 +1902,13 @@ if (barRightUrlActions) {
 const shareBtnInBar = barRightUrlActions.querySelector("button:first-child");
 if (shareBtnInBar) shareBtnInBar.style.display = isStaff ? "none" : "inline-flex";
 }
-if (unlockRoleBtn) unlockRoleBtn.style.display = isHq ? "none" : "inline-flex";
+if (unlockRoleBtn) unlockRoleBtn.style.display = (isHq || isStaff) ? "none" : "inline-flex";
 }
 function openShareUrlsModal() {
 const nameEl = document.getElementById("shareUrlStoreName");
 if (nameEl) nameEl.textContent = storeData.storeName || "自店舗";
 const passInp = document.getElementById("storePasscodeInput");
-if (passInp) passInp.value = storeData.storePasscode || "0000";
+if (passInp) passInp.value = "";
 const hqBlock = document.getElementById("hqShareUrlBlock");
 if (hqBlock) hqBlock.style.display = userRole === "hq" ? "block" : "none";
 document.getElementById("shareUrlsModal").classList.add("open");
@@ -1914,15 +1916,25 @@ document.getElementById("shareUrlsModal").classList.add("open");
 function closeShareUrlsModal() {
 document.getElementById("shareUrlsModal").classList.remove("open");
 }
-function saveStorePasscode() {
+async function hashPasscode(val) {
+const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("nippo-pass:" + val));
+return Array.prototype.map.call(new Uint8Array(buf), b => ("0" + b.toString(16)).slice(-2)).join("");
+}
+async function saveStorePasscode() {
 const val = readRequiredInput("storePasscodeInput", "⚠️ パスコードを入力してください");
 if (val === null) return;
-storeData.storePasscode = val;
+storeData.storePasscode = "";
+storeData.storePasscodeHash = await hashPasscode(val);
 saveCurrentTenantData();
+if (typeof syncSettingsNow === "function") syncSettingsNow();
 showToast(`🔐「${storeData.storeName}」の権限解除パスコードを保存しました`);
 }
 function copyRoleUrl(targetRole) {
 const url = new URL(window.location.href);
+try {
+const __tok = localStorage.getItem("nippo_sync_token");
+if (__tok) url.searchParams.set("setup", __tok);
+} catch (e) {}
 if (targetRole === "staff") {
 url.searchParams.set("storeId", storeData.storeId);
 url.searchParams.set("lock", "1");
@@ -1949,11 +1961,12 @@ setTimeout(() => { if (inp) inp.focus(); }, 30);
 function closeUnlockRoleModal() {
 document.getElementById("unlockRoleModal").classList.remove("open");
 }
-function verifyAndUnlockRole(targetRole) {
+async function verifyAndUnlockRole(targetRole) {
 const inp = document.getElementById("unlockPasscodeVerifyInput");
 const entered = inp ? inp.value.trim() : "";
-const correct = storeData.storePasscode || "0000";
-if (entered !== correct) { showToast("⚠️ パスコードが一致しません"); return; }
+if (!storeData.storePasscodeHash) { showToast("🔒 解除コードが未設定です。店長・社員に確認してください"); return; }
+const enteredHash = entered ? await hashPasscode(entered) : "";
+if (enteredHash !== storeData.storePasscodeHash) { showToast("⚠️ パスコードが一致しません"); return; }
 userRole = targetRole;
 isStoreLocked = targetRole === "manager";
 closeUnlockRoleModal();
@@ -4635,6 +4648,7 @@ function buildSettingsPayloadFor(sd) {
     storeTraits: sd.storeTraits || [],
     enabledBlocks: sd.enabledBlocks || {},
     blockOrder: sd.blockOrder || [],
+    storePasscodeHash: sd.storePasscodeHash || "",
   };
 }
 
@@ -4903,6 +4917,7 @@ async function loadFromCloudForCurrentStore() {
         if (Array.isArray(settings.blockOrder) && settings.blockOrder.length) storeData.blockOrder = settings.blockOrder.slice();
         if (settings.selectedMenuCategory) storeData.selectedMenuCategory = settings.selectedMenuCategory;
         if (settings.selectedBusinessType) storeData.selectedBusinessType = settings.selectedBusinessType;
+        if (settings.storePasscodeHash) storeData.storePasscodeHash = settings.storePasscodeHash;
       }
 
       const dateKey = storeData.targetDate;
